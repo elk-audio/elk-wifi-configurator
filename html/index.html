@@ -1,0 +1,667 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Elk Audio OS - WiFi Provisioning</title>
+<style>
+  :root {
+    --bg: #1a1a2e;
+    --surface: #16213e;
+    --surface2: #0f3460;
+    --accent: #e94560;
+    --accent-hover: #ff6b81;
+    --text: #eee;
+    --text-dim: #999;
+    --success: #2ecc71;
+    --warning: #f39c12;
+    --border: #2a2a4a;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    display: flex;
+    justify-content: center;
+    padding: 20px;
+  }
+  .container {
+    max-width: 480px;
+    width: 100%;
+  }
+  h1 {
+    text-align: center;
+    margin: 20px 0 8px;
+    font-size: 1.4em;
+    font-weight: 600;
+  }
+  .subtitle {
+    text-align: center;
+    color: var(--text-dim);
+    font-size: 0.9em;
+    margin-bottom: 24px;
+  }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 20px;
+    margin-bottom: 16px;
+  }
+  .card h2 {
+    font-size: 1em;
+    margin-bottom: 12px;
+    color: var(--text-dim);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+  }
+  button {
+    background: var(--accent);
+    color: white;
+    border: none;
+    border-radius: 8px;
+    padding: 12px 24px;
+    font-size: 1em;
+    cursor: pointer;
+    width: 100%;
+    transition: background 0.2s;
+  }
+  button:hover:not(:disabled) { background: var(--accent-hover); }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  button.secondary {
+    background: var(--surface2);
+    margin-top: 8px;
+  }
+  button.secondary:hover:not(:disabled) { background: #1a4a80; }
+  .status-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 14px;
+    border-radius: 8px;
+    background: var(--surface2);
+    font-size: 0.9em;
+  }
+  .status-dot {
+    width: 10px; height: 10px;
+    border-radius: 50%;
+    background: #666;
+    flex-shrink: 0;
+  }
+  .status-dot.connected { background: var(--success); }
+  .status-dot.connecting { background: var(--warning); animation: pulse 1s infinite; }
+  .status-dot.error { background: var(--accent); }
+  @keyframes pulse { 50% { opacity: 0.4; } }
+
+  .network-list {
+    list-style: none;
+    max-height: 360px;
+    overflow-y: auto;
+  }
+  .network-item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px;
+    border-bottom: 1px solid var(--border);
+    cursor: pointer;
+    transition: background 0.15s;
+    border-radius: 6px;
+  }
+  .network-item:hover { background: var(--surface2); }
+  .network-item:last-child { border-bottom: none; }
+  .network-name { flex: 1; font-weight: 500; }
+  .network-connected {
+    font-size: 0.75em;
+    color: var(--success);
+    text-transform: uppercase;
+  }
+  .signal-bars {
+    display: flex;
+    align-items: flex-end;
+    gap: 2px;
+    height: 16px;
+  }
+  .signal-bars .bar {
+    width: 4px;
+    background: #444;
+    border-radius: 1px;
+  }
+  .signal-bars .bar.active { background: var(--success); }
+  .lock-icon { font-size: 0.85em; color: var(--text-dim); }
+  .ip-display {
+    margin-top: 10px;
+    padding: 14px;
+    background: var(--bg);
+    border: 1px solid var(--success);
+    border-radius: 8px;
+    text-align: center;
+  }
+  .ip-label {
+    display: block;
+    font-size: 0.75em;
+    color: var(--text-dim);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    margin-bottom: 4px;
+  }
+  .ip-value {
+    display: block;
+    font-family: monospace;
+    font-size: 1.4em;
+    font-weight: 600;
+    color: var(--success);
+  }
+
+  .modal-overlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.6);
+    justify-content: center;
+    align-items: center;
+    z-index: 100;
+  }
+  .modal-overlay.show { display: flex; }
+  .modal {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 24px;
+    width: 90%;
+    max-width: 400px;
+  }
+  .modal h3 { margin-bottom: 16px; }
+  .modal input {
+    width: 100%;
+    padding: 12px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg);
+    color: var(--text);
+    font-size: 1em;
+    margin-bottom: 12px;
+    outline: none;
+  }
+  .modal input:focus { border-color: var(--accent); }
+  .btn-row { display: flex; gap: 8px; }
+  .btn-row button { flex: 1; }
+
+  .log {
+    font-family: monospace;
+    font-size: 0.8em;
+    color: var(--text-dim);
+    max-height: 120px;
+    overflow-y: auto;
+    padding: 10px;
+    background: var(--bg);
+    border-radius: 8px;
+    margin-top: 8px;
+  }
+  .log-entry { padding: 2px 0; }
+  .empty-state {
+    text-align: center;
+    color: var(--text-dim);
+    padding: 24px;
+    font-size: 0.9em;
+  }
+  .spinner {
+    display: inline-block;
+    width: 16px; height: 16px;
+    border: 2px solid var(--text-dim);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+    margin-right: 8px;
+    vertical-align: middle;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>Elk Audio OS</h1>
+  <p class="subtitle">WiFi Provisioning via Bluetooth</p>
+
+  <!-- Connection Card -->
+  <div class="card">
+    <h2>Device</h2>
+    <div class="status-bar" id="bleStatus">
+      <span class="status-dot" id="bleDot"></span>
+      <span id="bleText">Not connected</span>
+    </div>
+    <button id="btnConnect" onclick="connectBLE()">Connect to Device</button>
+    <button id="btnDisconnectBLE" class="secondary" onclick="disconnectBLE()" disabled>
+      Disconnect BLE
+    </button>
+  </div>
+
+  <!-- WiFi Status Card -->
+  <div class="card" id="wifiStatusCard" style="display:none">
+    <h2>WiFi Status</h2>
+    <div class="status-bar" id="wifiStatus">
+      <span class="status-dot" id="wifiDot"></span>
+      <span id="wifiText">Unknown</span>
+    </div>
+    <div class="ip-display" id="ipDisplay" style="display:none">
+      <span class="ip-label">Device IP</span>
+      <span class="ip-value" id="ipValue"></span>
+    </div>
+    <button class="secondary" onclick="disconnectWifi()" id="btnDisconnectWifi" disabled>
+      Disconnect WiFi
+    </button>
+  </div>
+
+  <!-- Networks Card -->
+  <div class="card" id="networksCard" style="display:none">
+    <h2>WiFi Networks</h2>
+    <button onclick="scanWifi()" id="btnScan">Scan for Networks</button>
+    <ul class="network-list" id="networkList">
+      <li class="empty-state">Press Scan to find networks</li>
+    </ul>
+  </div>
+
+  <!-- Log Card -->
+  <div class="card">
+    <h2>Log</h2>
+    <div class="log" id="logArea"></div>
+  </div>
+</div>
+
+<!-- Password Modal -->
+<div class="modal-overlay" id="passwordModal">
+  <div class="modal">
+    <h3 id="modalTitle">Connect to Network</h3>
+    <input type="password" id="passwordInput" placeholder="WiFi Password"
+           onkeydown="if(event.key==='Enter') submitConnect()">
+    <div class="btn-row">
+      <button class="secondary" onclick="closeModal()">Cancel</button>
+      <button onclick="submitConnect()">Connect</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ---------------------------------------------------------------------------
+// Constants
+// ---------------------------------------------------------------------------
+const SERVICE_UUID    = '12340001-5678-9abc-def0-112233445566';
+const SCAN_UUID       = '12340002-5678-9abc-def0-112233445566';
+const CONNECT_UUID    = '12340003-5678-9abc-def0-112233445566';
+const STATUS_UUID     = '12340004-5678-9abc-def0-112233445566';
+const DISCONNECT_UUID = '12340005-5678-9abc-def0-112233445566';
+
+const CHUNK_FIRST = 0x01;
+const CHUNK_LAST  = 0x02;
+
+// ---------------------------------------------------------------------------
+// State
+// ---------------------------------------------------------------------------
+let bleDevice = null;
+let bleServer = null;
+let scanChar = null;
+let connectChar = null;
+let statusChar = null;
+let disconnectChar = null;
+let selectedSSID = '';
+let rxBuffer = new Uint8Array(0);
+let connectRxBuffer = new Uint8Array(0);
+
+// ---------------------------------------------------------------------------
+// Logging
+// ---------------------------------------------------------------------------
+function log(msg) {
+  const el = document.getElementById('logArea');
+  const time = new Date().toLocaleTimeString();
+  const entry = document.createElement('div');
+  entry.className = 'log-entry';
+  entry.textContent = `[${time}] ${msg}`;
+  el.appendChild(entry);
+  el.scrollTop = el.scrollHeight;
+  console.log(msg);
+}
+
+// ---------------------------------------------------------------------------
+// Chunk helpers
+// ---------------------------------------------------------------------------
+function concatBuffers(a, b) {
+  const c = new Uint8Array(a.length + b.length);
+  c.set(a); c.set(b, a.length);
+  return c;
+}
+
+function reassembleChunk(data, buffer) {
+  const flags = data.getUint8(0);
+  const payload = new Uint8Array(data.buffer.slice(data.byteOffset + 1,
+                                                    data.byteOffset + data.byteLength));
+  if (flags & CHUNK_FIRST) buffer = new Uint8Array(0);
+  buffer = concatBuffers(buffer, payload);
+
+  if (flags & CHUNK_LAST) {
+    const text = new TextDecoder().decode(buffer);
+    return { complete: true, json: JSON.parse(text), buffer: new Uint8Array(0) };
+  }
+  return { complete: false, json: null, buffer };
+}
+
+function chunkMessage(data, chunkSize = 180) {
+  const frames = [];
+  if (data.length <= chunkSize) {
+    const frame = new Uint8Array(1 + data.length);
+    frame[0] = CHUNK_FIRST | CHUNK_LAST;
+    frame.set(data, 1);
+    return [frame];
+  }
+  let offset = 0;
+  while (offset < data.length) {
+    const end = Math.min(offset + chunkSize, data.length);
+    const chunk = data.slice(offset, end);
+    let flags = 0;
+    if (offset === 0) flags |= CHUNK_FIRST;
+    if (end >= data.length) flags |= CHUNK_LAST;
+    const frame = new Uint8Array(1 + chunk.length);
+    frame[0] = flags;
+    frame.set(chunk, 1);
+    frames.push(frame);
+    offset = end;
+  }
+  return frames;
+}
+
+// ---------------------------------------------------------------------------
+// BLE Connection
+// ---------------------------------------------------------------------------
+async function connectBLE() {
+  try {
+    log('Requesting BLE device...');
+    bleDevice = await navigator.bluetooth.requestDevice({
+      filters: [{ services: [SERVICE_UUID] }],
+    });
+
+    bleDevice.addEventListener('gattserverdisconnected', onBLEDisconnected);
+
+    log(`Connecting to ${bleDevice.name}...`);
+    setBLEStatus('connecting', `Connecting to ${bleDevice.name}...`);
+    bleServer = await bleDevice.gatt.connect();
+
+    log('Getting WiFi provisioning service...');
+    const service = await bleServer.getPrimaryService(SERVICE_UUID);
+
+    scanChar = await service.getCharacteristic(SCAN_UUID);
+    connectChar = await service.getCharacteristic(CONNECT_UUID);
+    statusChar = await service.getCharacteristic(STATUS_UUID);
+    disconnectChar = await service.getCharacteristic(DISCONNECT_UUID);
+
+    // Subscribe to notifications
+    await scanChar.startNotifications();
+    scanChar.addEventListener('characteristicvaluechanged', onScanNotification);
+
+    await connectChar.startNotifications();
+    connectChar.addEventListener('characteristicvaluechanged', onConnectNotification);
+
+    await statusChar.startNotifications();
+    statusChar.addEventListener('characteristicvaluechanged', onStatusNotification);
+
+    await disconnectChar.startNotifications();
+    disconnectChar.addEventListener('characteristicvaluechanged', onDisconnectNotification);
+
+    setBLEStatus('connected', `Connected to ${bleDevice.name}`);
+    log('Connected! Ready to provision WiFi.');
+
+    document.getElementById('btnConnect').disabled = true;
+    document.getElementById('btnDisconnectBLE').disabled = false;
+    document.getElementById('networksCard').style.display = '';
+    document.getElementById('wifiStatusCard').style.display = '';
+
+    // Read initial WiFi status
+    readWifiStatus();
+
+  } catch (err) {
+    log(`BLE error: ${err.message}`);
+    setBLEStatus('error', 'Connection failed');
+  }
+}
+
+function disconnectBLE() {
+  if (bleDevice && bleDevice.gatt.connected) {
+    bleDevice.gatt.disconnect();
+  }
+}
+
+function onBLEDisconnected() {
+  log('BLE disconnected');
+  setBLEStatus('disconnected', 'Not connected');
+  document.getElementById('btnConnect').disabled = false;
+  document.getElementById('btnDisconnectBLE').disabled = true;
+  document.getElementById('networksCard').style.display = 'none';
+  document.getElementById('wifiStatusCard').style.display = 'none';
+  scanChar = connectChar = statusChar = disconnectChar = null;
+}
+
+function setBLEStatus(state, text) {
+  const dot = document.getElementById('bleDot');
+  const txt = document.getElementById('bleText');
+  dot.className = 'status-dot ' + (state === 'connected' ? 'connected' :
+                                     state === 'connecting' ? 'connecting' :
+                                     state === 'error' ? 'error' : '');
+  txt.textContent = text;
+}
+
+// ---------------------------------------------------------------------------
+// WiFi Scan
+// ---------------------------------------------------------------------------
+async function scanWifi() {
+  if (!scanChar) return;
+  log('Starting WiFi scan...');
+  document.getElementById('btnScan').disabled = true;
+  document.getElementById('btnScan').innerHTML = '<span class="spinner"></span>Scanning...';
+  rxBuffer = new Uint8Array(0);
+
+  const cmd = new Uint8Array([0x01]);
+  await scanChar.writeValueWithResponse(cmd);
+}
+
+function onScanNotification(event) {
+  const result = reassembleChunk(event.target.value, rxBuffer);
+  rxBuffer = result.buffer;
+
+  if (result.complete) {
+    log(`Scan complete: ${result.json.networks.length} networks found`);
+    displayNetworks(result.json.networks);
+    document.getElementById('btnScan').disabled = false;
+    document.getElementById('btnScan').textContent = 'Scan for Networks';
+  }
+}
+
+function displayNetworks(networks) {
+  const list = document.getElementById('networkList');
+  list.innerHTML = '';
+
+  if (!networks.length) {
+    list.innerHTML = '<li class="empty-state">No networks found</li>';
+    return;
+  }
+
+  // Sort by signal strength descending
+  networks.sort((a, b) => b.rssi - a.rssi);
+
+  for (const net of networks) {
+    const li = document.createElement('li');
+    li.className = 'network-item';
+    li.onclick = () => selectNetwork(net);
+
+    // Signal bars (rssi is 0-100 strength from connman)
+    const bars = document.createElement('div');
+    bars.className = 'signal-bars';
+    const levels = [15, 35, 55, 75];
+    for (const threshold of levels) {
+      const bar = document.createElement('div');
+      bar.className = 'bar' + (net.rssi >= threshold ? ' active' : '');
+      bar.style.height = `${4 + levels.indexOf(threshold) * 4}px`;
+      bars.appendChild(bar);
+    }
+    li.appendChild(bars);
+
+    const name = document.createElement('span');
+    name.className = 'network-name';
+    name.textContent = net.ssid;
+    li.appendChild(name);
+
+    if (net.connected) {
+      const conn = document.createElement('span');
+      conn.className = 'network-connected';
+      conn.textContent = 'Connected';
+      li.appendChild(conn);
+    }
+
+    if (net.security && net.security !== 'none') {
+      const lock = document.createElement('span');
+      lock.className = 'lock-icon';
+      lock.textContent = '\uD83D\uDD12';
+      li.appendChild(lock);
+    }
+
+    list.appendChild(li);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// WiFi Connect
+// ---------------------------------------------------------------------------
+function selectNetwork(net) {
+  selectedSSID = net.ssid;
+  if (net.security && net.security !== 'none') {
+    document.getElementById('modalTitle').textContent = `Connect to "${net.ssid}"`;
+    document.getElementById('passwordInput').value = '';
+    document.getElementById('passwordModal').classList.add('show');
+    document.getElementById('passwordInput').focus();
+  } else {
+    sendConnect(net.ssid, '');
+  }
+}
+
+function closeModal() {
+  document.getElementById('passwordModal').classList.remove('show');
+}
+
+function submitConnect() {
+  const psk = document.getElementById('passwordInput').value;
+  closeModal();
+  sendConnect(selectedSSID, psk);
+}
+
+async function sendConnect(ssid, psk) {
+  if (!connectChar) return;
+  log(`Connecting to "${ssid}"...`);
+  setWifiStatus('connecting', `Connecting to "${ssid}"...`);
+
+  const payload = JSON.stringify({ ssid, psk });
+  const data = new TextEncoder().encode(payload);
+  const frames = chunkMessage(data);
+  connectRxBuffer = new Uint8Array(0);
+
+  for (const frame of frames) {
+    await connectChar.writeValueWithResponse(frame);
+  }
+}
+
+function onConnectNotification(event) {
+  const result = reassembleChunk(event.target.value, connectRxBuffer);
+  connectRxBuffer = result.buffer;
+
+  if (result.complete) {
+    if (result.json.success) {
+      log(`WiFi connected successfully`);
+    } else {
+      log(`WiFi connection failed: ${result.json.error}`);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// WiFi Status
+// ---------------------------------------------------------------------------
+async function readWifiStatus() {
+  if (!statusChar) return;
+  try {
+    const value = await statusChar.readValue();
+    const text = new TextDecoder().decode(value);
+    const status = JSON.parse(text);
+    updateWifiStatusUI(status);
+  } catch (err) {
+    log(`Status read error: ${err.message}`);
+  }
+}
+
+function onStatusNotification(event) {
+  const result = reassembleChunk(event.target.value, new Uint8Array(0));
+  if (result.complete) {
+    updateWifiStatusUI(result.json);
+  }
+}
+
+function updateWifiStatusUI(status) {
+  let state = status.state || 'idle';
+  let text = 'Not connected';
+  let dotClass = '';
+
+  const ipDisplay = document.getElementById('ipDisplay');
+  const ipValue = document.getElementById('ipValue');
+
+  if (state === 'online' || state === 'ready') {
+    text = `Connected to ${status.ssid}`;
+    dotClass = 'connected';
+    document.getElementById('btnDisconnectWifi').disabled = false;
+    if (status.ip) {
+      ipValue.textContent = status.ip;
+      ipDisplay.style.display = '';
+    } else {
+      ipDisplay.style.display = 'none';
+    }
+  } else if (state === 'association' || state === 'configuration') {
+    text = `Connecting to ${status.ssid}...`;
+    dotClass = 'connecting';
+    document.getElementById('btnDisconnectWifi').disabled = true;
+    ipDisplay.style.display = 'none';
+  } else {
+    text = state === 'error' ? `Error: ${status.error}` : 'Not connected';
+    dotClass = state === 'error' ? 'error' : '';
+    document.getElementById('btnDisconnectWifi').disabled = true;
+    ipDisplay.style.display = 'none';
+  }
+
+  setWifiStatus(dotClass, text);
+}
+
+function setWifiStatus(dotClass, text) {
+  document.getElementById('wifiDot').className = 'status-dot ' + dotClass;
+  document.getElementById('wifiText').textContent = text;
+}
+
+// ---------------------------------------------------------------------------
+// WiFi Disconnect
+// ---------------------------------------------------------------------------
+async function disconnectWifi() {
+  if (!disconnectChar) return;
+  log('Disconnecting WiFi...');
+  const cmd = new Uint8Array([0x01]);
+  await disconnectChar.writeValueWithResponse(cmd);
+}
+
+function onDisconnectNotification(event) {
+  const result = reassembleChunk(event.target.value, new Uint8Array(0));
+  if (result.complete) {
+    if (result.json.success) {
+      log('WiFi disconnected');
+      setWifiStatus('', 'Not connected');
+      document.getElementById('btnDisconnectWifi').disabled = true;
+    } else {
+      log(`Disconnect failed: ${result.json.error}`);
+    }
+  }
+}
+</script>
+</body>
+</html>
