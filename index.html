@@ -218,6 +218,13 @@
     vertical-align: middle;
   }
   @keyframes spin { to { transform: rotate(360deg); } }
+
+  .hint {
+    margin-top: 8px;
+    font-size: 0.8em;
+    color: var(--text-dim);
+  }
+  .hint a { color: var(--success); }
 </style>
 </head>
 <body>
@@ -268,6 +275,15 @@
     <h2>Log</h2>
     <div class="log" id="logArea"></div>
   </div>
+
+  <!-- Sushi Web UI Card: only once the device is on the network -->
+  <div class="card" id="webuiCard" style="display:none">
+    <h2>Sushi Web UI</h2>
+    <button id="btnWebui" onclick="setWebui(!webuiEnabled)" disabled>Enable Sushi WebUI services</button>
+    <p class="hint" id="webuiHint">
+      Also starts the automatic MIDI connection.
+    </p>
+  </div>
 </div>
 
 <!-- Password Modal -->
@@ -292,6 +308,8 @@ const SCAN_UUID       = '12340002-5678-9abc-def0-112233445566';
 const CONNECT_UUID    = '12340003-5678-9abc-def0-112233445566';
 const STATUS_UUID     = '12340004-5678-9abc-def0-112233445566';
 const DISCONNECT_UUID = '12340005-5678-9abc-def0-112233445566';
+const WEBUI_UUID      = '12340006-5678-9abc-def0-112233445566';
+const WEBUI_PORT      = 8081;
 
 const CHUNK_FIRST = 0x01;
 const CHUNK_LAST  = 0x02;
@@ -305,6 +323,10 @@ let scanChar = null;
 let connectChar = null;
 let statusChar = null;
 let disconnectChar = null;
+let webuiChar = null;
+let webuiEnabled = false;
+let deviceIP = '';
+let wifiOnline = false;
 let selectedSSID = '';
 let rxBuffer = new Uint8Array(0);
 let connectRxBuffer = new Uint8Array(0);
@@ -407,6 +429,16 @@ async function connectBLE() {
     await disconnectChar.startNotifications();
     disconnectChar.addEventListener('characteristicvaluechanged', onDisconnectNotification);
 
+    // Optional: firmware without the web UI services does not have it
+    try {
+      webuiChar = await service.getCharacteristic(WEBUI_UUID);
+      await webuiChar.startNotifications();
+      webuiChar.addEventListener('characteristicvaluechanged', onWebuiNotification);
+    } catch (err) {
+      webuiChar = null;
+      log('Sushi Web UI not supported by this device');
+    }
+
     setBLEStatus('connected', `Connected to ${bleDevice.name}`);
     log('Connected! Ready to provision WiFi.');
 
@@ -437,7 +469,9 @@ function onBLEDisconnected() {
   document.getElementById('btnDisconnectBLE').disabled = true;
   document.getElementById('networksCard').style.display = 'none';
   document.getElementById('wifiStatusCard').style.display = 'none';
-  scanChar = connectChar = statusChar = disconnectChar = null;
+  scanChar = connectChar = statusChar = disconnectChar = webuiChar = null;
+  wifiOnline = false;
+  updateWebuiCard();
 }
 
 function setBLEStatus(state, text) {
@@ -609,6 +643,9 @@ function updateWifiStatusUI(status) {
 
   const ipDisplay = document.getElementById('ipDisplay');
   const ipValue = document.getElementById('ipValue');
+  const wasOnline = wifiOnline;
+  wifiOnline = (state === 'online' || state === 'ready');
+  deviceIP = wifiOnline ? (status.ip || '') : '';
 
   if (state === 'online' || state === 'ready') {
     text = `Connected to ${status.ssid}`;
@@ -633,6 +670,9 @@ function updateWifiStatusUI(status) {
   }
 
   setWifiStatus(dotClass, text);
+
+  if (wifiOnline && !wasOnline) readWebuiState();
+  updateWebuiCard();
 }
 
 function setWifiStatus(dotClass, text) {
@@ -657,10 +697,72 @@ function onDisconnectNotification(event) {
       log('WiFi disconnected');
       setWifiStatus('', 'Not connected');
       document.getElementById('btnDisconnectWifi').disabled = true;
+      wifiOnline = false;
+      updateWebuiCard();
     } else {
       log(`Disconnect failed: ${result.json.error}`);
     }
   }
+}
+
+// ---------------------------------------------------------------------------
+// Sushi Web UI services
+// ---------------------------------------------------------------------------
+function updateWebuiCard() {
+  const card = document.getElementById('webuiCard');
+  card.style.display = (webuiChar && wifiOnline) ? '' : 'none';
+  document.getElementById('btnWebui').textContent =
+    webuiEnabled ? 'Disable Sushi WebUI services' : 'Enable Sushi WebUI services';
+
+  const hint = document.getElementById('webuiHint');
+  hint.textContent = 'Starts Sushi and its web UI now and at every boot, plus the automatic MIDI connection.';
+  if (webuiEnabled && deviceIP) {
+    const url = `http://${deviceIP}:${WEBUI_PORT}`;
+    hint.appendChild(document.createTextNode(' Open '));
+    const a = document.createElement('a');
+    a.href = url; a.target = '_blank'; a.rel = 'noopener';
+    a.textContent = url;
+    hint.appendChild(a);
+  }
+}
+
+async function readWebuiState() {
+  if (!webuiChar) return;
+  try {
+    const value = await webuiChar.readValue();
+    const state = JSON.parse(new TextDecoder().decode(value));
+    webuiEnabled = !!state.enabled;
+    document.getElementById('btnWebui').disabled = false;
+    updateWebuiCard();
+  } catch (err) {
+    log(`Web UI state read error: ${err.message}`);
+  }
+}
+
+async function setWebui(enable) {
+  if (!webuiChar) return;
+  const btn = document.getElementById('btnWebui');
+  btn.disabled = true;
+  log(`${enable ? 'Enabling' : 'Disabling'} Sushi Web UI services...`);
+  try {
+    await webuiChar.writeValueWithResponse(new Uint8Array([enable ? 0x01 : 0x00]));
+  } catch (err) {
+    log(`Web UI write error: ${err.message}`);
+    btn.disabled = false;
+  }
+}
+
+function onWebuiNotification(event) {
+  const result = reassembleChunk(event.target.value, new Uint8Array(0));
+  if (!result.complete) return;
+  if (result.json.success) {
+    log(`Sushi Web UI services ${result.json.enabled ? 'enabled' : 'disabled'}`);
+  } else {
+    log(`Web UI change failed: ${result.json.error}`);
+  }
+  webuiEnabled = !!result.json.enabled;
+  document.getElementById('btnWebui').disabled = false;
+  updateWebuiCard();
 }
 </script>
 </body>
